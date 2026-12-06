@@ -29,7 +29,8 @@
 static uint8_t layer[3][SCR_W * SCR_H];
 static uint8_t eye[2][SCR_W * SCR_H];
 static uint8_t bottom[SCR_W * SCR_H];
-static uint8_t sides[SCR_W * SCR_H];
+static uint8_t side_layer[3][SCR_W * SCR_H];
+static uint8_t panel[2][SCR_W * SCR_H]; // one eye's Circle Pad / C-stick panel
 static u16 pal[32];
 
 static int8_t *click_pcm;
@@ -122,29 +123,43 @@ static void draw_screen(gfxScreen_t screen, gfx3dSide_t side, int scr_w, int ox,
 	u16 *fb = (u16 *)gfxGetFramebuffer(screen, side, NULL, NULL);
 	draw_bezel(fb, scr_w, ox);
 	blit(fb, src, 0, SCR_W, ox);
-	if (screen == GFX_TOP) { // side panels sit at screen depth in both eyes
-		blit(fb, sides, 0, SIDE_W, SIDE_L_X);
-		blit(fb, sides, SIDE_W, SIDE_W, SIDE_R_X);
+	if (screen == GFX_TOP) {
+		blit(fb, panel[0], 0, SIDE_W, SIDE_L_X);
+		blit(fb, panel[1], SIDE_W, SIDE_W, SIDE_R_X);
 	}
+}
+
+// One eye of the top screen. Each stick panel gets its own depths, since its
+// knob rises with how far that stick is pushed.
+static void draw_top_eye(gfx3dSide_t side, int slider, const uint8_t *const layers[3],
+	const uint8_t *const sides[3]) {
+	int l[3], r[3];
+	ui_stereo_shifts(slider, l, r);
+	gfx_compose(eye[side], layers, side == GFX_LEFT ? l : r, 3);
+	for (int p = 0; p < 2; p++) {
+		ui_side_stereo_shifts(p, slider, l, r);
+		gfx_compose(panel[p], sides, side == GFX_LEFT ? l : r, 3);
+	}
+	draw_screen(GFX_TOP, side, TOP_W, TOP_OX, eye[side]);
 }
 
 static void draw_top(void) {
 	static const int layer_bits[3] = { UI_LAYER_BACK, UI_LAYER_MID, UI_LAYER_FRONT };
-	for (int i = 0; i < 3; i++) ui_draw_top_layers(layer[i], layer_bits[i]);
-	ui_draw_sides(sides);
+	static const int side_bits[3] = { UI_SIDE_BASE, UI_SIDE_TRAIL, UI_SIDE_KNOB };
+	for (int i = 0; i < 3; i++) {
+		ui_draw_top_layers(layer[i], layer_bits[i]);
+		ui_draw_sides_layers(side_layer[i], side_bits[i]);
+	}
+	const uint8_t *const layers[3] = { layer[0], layer[1], layer[2] };
+	const uint8_t *const sides[3] = { side_layer[0], side_layer[1], side_layer[2] };
 
 	int slider = (int)(osGet3DSliderState() * 256.0f);
-	int shift_l[3], shift_r[3];
-	ui_stereo_shifts(slider, shift_l, shift_r);
-
-	const uint8_t *const layers[3] = { layer[0], layer[1], layer[2] };
-	gfx_compose(eye[0], layers, shift_l, 3);
-	draw_screen(GFX_TOP, GFX_LEFT, TOP_W, TOP_OX, eye[0]);
+	draw_top_eye(GFX_LEFT, slider, layers, sides);
 	if (slider > 0) {
-		gfx_compose(eye[1], layers, shift_r, 3);
-		draw_screen(GFX_TOP, GFX_RIGHT, TOP_W, TOP_OX, eye[1]);
-	} else {
-		draw_screen(GFX_TOP, GFX_RIGHT, TOP_W, TOP_OX, eye[0]);
+		draw_top_eye(GFX_RIGHT, slider, layers, sides);
+	} else { // flat: the right eye just repeats the left
+		u16 *fb = (u16 *)gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);
+		memcpy(gfxGetFramebuffer(GFX_TOP, GFX_RIGHT, NULL, NULL), fb, TOP_W * LCD_H * sizeof(u16));
 	}
 }
 

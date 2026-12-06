@@ -45,7 +45,17 @@ void ui_draw_top_layers(uint8_t *fb, int layers);
 void ui_draw_bottom(uint8_t *fb);
 // 3DS side panels for the top screen's margins: ZL + Circle Pad drawn in
 // x 0..SIDE_W-1 of fb, ZR + C-stick in x SIDE_W..2*SIDE_W-1.
-void ui_draw_sides(uint8_t *fb);
+enum {
+	UI_SIDE_BASE = 1 << 0,  // shoulder button, gauge ring, readings
+	UI_SIDE_TRAIL = 1 << 1, // afterglow trail of the knob
+	UI_SIDE_KNOB = 1 << 2,  // the knob itself
+	UI_SIDE_ALL = 7,
+};
+void ui_draw_sides(uint8_t *fb); // all layers
+void ui_draw_sides_layers(uint8_t *fb, int layers);
+// Per-eye shifts of the BASE, TRAIL and KNOB layers of panel 0 (Circle Pad)
+// or 1 (C-stick): the knob rises out of the screen the further it is pushed.
+void ui_side_stereo_shifts(int panel, int slider, int left[3], int right[3]);
 
 // Per-eye horizontal shifts of the BACK, MID and FRONT layers for a 3D slider
 // position of 0..256. Positive disparity pops out of the screen, and the

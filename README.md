@@ -28,7 +28,7 @@ Every press is counted, logged and lit up on both screens, with a click. On 3DS 
 | **Click sound** | A short mechanical tick, panned left or right to where the button sits, with a slightly different pitch per key |
 | **CRT effects** | Scanlines, glow, afterglow on released buttons, a ring on each press, flicker, power-on animation |
 | **4 phosphors** | Green, amber, cyan and white |
-| **Sticks on 3DS** | Circle Pad and C-stick gauges with a fading trail and raw X/Y/radius readings, plus ZL/ZR counters, for checking drift and range |
+| **Sticks on 3DS** | Circle Pad and C-stick gauges with a fading trail and raw X/Y/radius readings, plus ZL/ZR counters, for checking drift and range. In 3D the knob rises as you push it |
 | **3D on 3DS** | The top screen is split into depth layers that follow the 3D slider: the log sinks into the screen and the counter pops out, jumping further forward on each press |
 
 <div align="center">
@@ -67,7 +67,7 @@ The `.nds` also runs on 3DS through TWiLight Menu++, but only the `.3dsx` has th
 The same tester, built natively with libctru:
 
 - **Stereoscopic 3D top screen.** The header and log sit 6 px into the screen, the key grid just behind it, and the counter 5 px in front, jumping out another 5 px when you press a key. Depth follows the 3D slider; with the slider down it is flat. (The screenshot shows the two eyes as a red/cyan anaglyph.)
-- **Sticks and ZL/ZR.** The top screen's side margins show the analog controls where they sit on the console: ZL and the Circle Pad on the left, ZR and the C-stick on the right. Each gauge draws the knob with a fading trail, plus the raw X/Y readings and how far it's pushed (R%), which makes drift and short range easy to spot. ZL/ZR presses are counted like every other key. On an original 3DS the C-stick and ZL/ZR panels show "NEW 3DS" and stay dimmed.
+- **Sticks and ZL/ZR.** The top screen's side margins show the analog controls where they sit on the console: ZL and the Circle Pad on the left, ZR and the C-stick on the right. Each gauge draws the knob with a fading trail, plus the raw X/Y readings and how far it's pushed (R%), which makes drift and short range easy to spot. With 3D on, the knob rises out of the screen the further you push the stick (its trail hangs halfway), like a joystick tilting toward you. ZL/ZR presses are counted like every other key. On an original 3DS the C-stick and ZL/ZR panels show "NEW 3DS" and stay dimmed.
 - **Pixel-perfect.** The 256×192 picture is shown 1:1 in the middle of both screens, framed by a dim bezel, rather than blurrily stretched.
 - **New 3DS** runs it at 804 MHz.
 - **Click sound** needs the DSP firmware dump (`sdmc:/3ds/dspfirm.cdc`, made by DSP1). Without it the app runs silently.

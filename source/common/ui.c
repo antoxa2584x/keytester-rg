@@ -19,6 +19,8 @@
 #define DEPTH_MID -2
 #define DEPTH_FRONT 5
 #define DEPTH_POP 5 // extra, right after a press
+#define DEPTH_KNOB_REST 2 // stick knob at rest
+#define DEPTH_KNOB_FULL 9 // stick knob pushed all the way
 #define MAX_COUNT 999999u
 #define STICK_MAX 156 // libctru Circle Pad / C-stick full deflection
 #define GAUGE_R 26
@@ -391,59 +393,76 @@ void ui_draw_bottom(uint8_t *fb) {
 	boot_mask(fb);
 }
 
-// One side panel: shoulder button with its count, then a stick gauge with the
-// knob, a fading trail of where it has been, and the raw readings.
-static void draw_side(uint8_t *fb, int ox, int key, const char *name, const Stick *k, int present, int button) {
-	char buf[16];
-	int dim = button ? 15 : 5;
-
-	int lit = button ? st.persist[key] : 0;
-	gfx_rect(fb, ox + 3, 1, 58, 18, button ? 4 : 0, 0);
-	if (lit > 0) gfx_fill(fb, ox + 4, 2, 56, 16, lit);
-	gfx_rect(fb, ox + 4, 2, 56, 16, dim, button ? 0 : 1);
-	int mode = lit >= 8 ? TEXT_INVERT : TEXT_GLOW;
-	gfx_text(fb, &font_small, ox + 8, 4, keys[key].tag, dim, mode, -1);
-	snprintf(buf, sizeof(buf), "%03lu", (unsigned long)st.counts[key]);
-	gfx_text(fb, &font_small, ox + 56 - gfx_text_width(&font_small, buf), 4, buf, dim, mode, -1);
-
-	gfx_text(fb, &font_small, ox + (SIDE_W - gfx_text_width(&font_small, name)) / 2, 25, name, present ? 8 : 4, TEXT_GLOW, -1);
-
-	int cx = ox + SIDE_W / 2, cy = 72;
-	gfx_circle(fb, cx, cy, GAUGE_R + 1, present ? 3 : 0);
-	gfx_circle(fb, cx, cy, GAUGE_R, present ? 9 : 4);
-	gfx_hline(fb, cx - GAUGE_R + 3, cy, 2 * GAUGE_R - 5, 3, 1);
-	gfx_vline(fb, cx, cy - GAUGE_R + 3, 2 * GAUGE_R - 5, 3, 1);
-	if (!present) {
-		gfx_text(fb, &font_small, cx - 12, cy - 13, "NEW", 6, TEXT_GLOW, -1);
-		gfx_text(fb, &font_small, cx - 12, cy - 3, "3DS", 6, TEXT_GLOW, -1);
-		gfx_text(fb, &font_small, cx - 12, 102, "----", 4, TEXT_GLOW, -1);
-		return;
-	}
-	gfx_circle(fb, cx, cy, 3, 4); // centre / dead zone
-
-	for (int a = TRAIL - 1; a > 0; a--) { // oldest first, brightening
-		int i = (st.trail_at - a + TRAIL) % TRAIL;
-		gfx_disc(fb, cx + k->tx[i], cy + k->ty[i], 1, 1 + 7 * (TRAIL - a) / TRAIL);
-	}
-	int kx = cx + k->tx[st.trail_at], ky = cy + k->ty[st.trail_at];
-	gfx_circle(fb, kx, ky, 6, 6);
-	gfx_disc(fb, kx, ky, 4, 15);
-
-	snprintf(buf, sizeof(buf), "X%+04d", k->x);
-	gfx_text(fb, &font_small, ox + 17, 102, buf, 12, TEXT_GLOW, -1);
-	snprintf(buf, sizeof(buf), "Y%+04d", k->y);
-	gfx_text(fb, &font_small, ox + 17, 112, buf, 12, TEXT_GLOW, -1);
+// How far a stick is pushed, 0..~141 % (corners of the square range).
+static int stick_pct(const Stick *k) {
 	int r2 = k->x * k->x + k->y * k->y, pct = 0;
 	while ((pct + 1) * (pct + 1) * STICK_MAX * STICK_MAX <= r2 * 10000) pct++; // integer sqrt
-	snprintf(buf, sizeof(buf), "R%3d%%", pct > 999 ? 999 : pct);
-	gfx_text(fb, &font_small, ox + 17, 122, buf, 8, TEXT_GLOW, -1);
+	return pct;
+}
+
+// One side panel: shoulder button with its count, then a stick gauge with the
+// knob, a fading trail of where it has been, and the raw readings. The knob
+// and trail go on their own layers so the 3DS can lift them out in 3D.
+static void draw_side(uint8_t *fb, int layers, int ox, int key, const char *name, const Stick *k, int present, int button) {
+	char buf[16];
+	int cx = ox + SIDE_W / 2, cy = 72;
+
+	if (layers & UI_SIDE_BASE) {
+		int dim = button ? 15 : 5;
+		int lit = button ? st.persist[key] : 0;
+		gfx_rect(fb, ox + 3, 1, 58, 18, button ? 4 : 0, 0);
+		if (lit > 0) gfx_fill(fb, ox + 4, 2, 56, 16, lit);
+		gfx_rect(fb, ox + 4, 2, 56, 16, dim, button ? 0 : 1);
+		int mode = lit >= 8 ? TEXT_INVERT : TEXT_GLOW;
+		gfx_text(fb, &font_small, ox + 8, 4, keys[key].tag, dim, mode, -1);
+		snprintf(buf, sizeof(buf), "%03lu", (unsigned long)st.counts[key]);
+		gfx_text(fb, &font_small, ox + 56 - gfx_text_width(&font_small, buf), 4, buf, dim, mode, -1);
+
+		gfx_text(fb, &font_small, ox + (SIDE_W - gfx_text_width(&font_small, name)) / 2, 25, name, present ? 8 : 4, TEXT_GLOW, -1);
+
+		gfx_circle(fb, cx, cy, GAUGE_R + 1, present ? 3 : 0);
+		gfx_circle(fb, cx, cy, GAUGE_R, present ? 9 : 4);
+		gfx_hline(fb, cx - GAUGE_R + 3, cy, 2 * GAUGE_R - 5, 3, 1);
+		gfx_vline(fb, cx, cy - GAUGE_R + 3, 2 * GAUGE_R - 5, 3, 1);
+		if (!present) {
+			gfx_text(fb, &font_small, cx - 12, cy - 13, "NEW", 6, TEXT_GLOW, -1);
+			gfx_text(fb, &font_small, cx - 12, cy - 3, "3DS", 6, TEXT_GLOW, -1);
+			gfx_text(fb, &font_small, cx - 12, 102, "----", 4, TEXT_GLOW, -1);
+		} else {
+			gfx_circle(fb, cx, cy, 3, 4); // centre / dead zone
+			snprintf(buf, sizeof(buf), "X%+04d", k->x);
+			gfx_text(fb, &font_small, ox + 17, 102, buf, 12, TEXT_GLOW, -1);
+			snprintf(buf, sizeof(buf), "Y%+04d", k->y);
+			gfx_text(fb, &font_small, ox + 17, 112, buf, 12, TEXT_GLOW, -1);
+			int pct = stick_pct(k);
+			snprintf(buf, sizeof(buf), "R%3d%%", pct > 999 ? 999 : pct);
+			gfx_text(fb, &font_small, ox + 17, 122, buf, 8, TEXT_GLOW, -1);
+		}
+	}
+	if (!present) return;
+
+	if (layers & UI_SIDE_TRAIL) {
+		for (int a = TRAIL - 1; a > 0; a--) { // oldest first, brightening
+			int i = (st.trail_at - a + TRAIL) % TRAIL;
+			gfx_disc(fb, cx + k->tx[i], cy + k->ty[i], 1, 1 + 7 * (TRAIL - a) / TRAIL);
+		}
+	}
+	if (layers & UI_SIDE_KNOB) {
+		int kx = cx + k->tx[st.trail_at], ky = cy + k->ty[st.trail_at];
+		gfx_circle(fb, kx, ky, 6, 6);
+		gfx_disc(fb, kx, ky, 4, 15);
+	}
 }
 
 void ui_draw_sides(uint8_t *fb) {
+	ui_draw_sides_layers(fb, UI_SIDE_ALL);
+}
+
+void ui_draw_sides_layers(uint8_t *fb, int layers) {
 	gfx_clear(fb, 0);
 	int n3ds = st.pads & UI_PAD_CSTICK; // ZL / ZR come with the C-stick
-	draw_side(fb, 0, KEY_ZL_INDEX, "CIRCLE", &st.stick[0], st.pads & UI_PAD_CIRCLE, n3ds);
-	draw_side(fb, SIDE_W, KEY_ZR_INDEX, "C-STICK", &st.stick[1], n3ds, n3ds);
+	draw_side(fb, layers, 0, KEY_ZL_INDEX, "CIRCLE", &st.stick[0], st.pads & UI_PAD_CIRCLE, n3ds);
+	draw_side(fb, layers, SIDE_W, KEY_ZR_INDEX, "C-STICK", &st.stick[1], n3ds, n3ds);
 	boot_mask(fb);
 }
 
@@ -465,16 +484,30 @@ static int div_round(int a, int b) {
 	return a >= 0 ? (a + b / 2) / b : -((-a + b / 2) / b);
 }
 
-void ui_stereo_shifts(int slider, int left[3], int right[3]) {
-	// disparity in 1/256 px at full slider: back, mid, front
-	int depth[3] = { DEPTH_BACK * 256, DEPTH_MID * 256, DEPTH_FRONT * 256 };
-	int t = POP_FRAMES - st.pop; // eases back from full pop-out: (1 - t)^2
-	depth[2] += DEPTH_POP * 256 * t * t / (POP_FRAMES * POP_FRAMES);
+// Disparities in 1/256 px at full slider -> whole-pixel shifts per eye.
+static void eye_shifts(const int depth[3], int slider, int left[3], int right[3]) {
 	for (int i = 0; i < 3; i++) {
 		int d = depth[i] * slider / 256;
 		left[i] = div_round(d, 512);
 		right[i] = left[i] - div_round(d, 256);
 	}
+}
+
+void ui_stereo_shifts(int slider, int left[3], int right[3]) {
+	int depth[3] = { DEPTH_BACK * 256, DEPTH_MID * 256, DEPTH_FRONT * 256 };
+	int t = POP_FRAMES - st.pop; // eases back from full pop-out: (1 - t)^2
+	depth[2] += DEPTH_POP * 256 * t * t / (POP_FRAMES * POP_FRAMES);
+	eye_shifts(depth, slider, left, right);
+}
+
+void ui_side_stereo_shifts(int panel, int slider, int left[3], int right[3]) {
+	// the knob rises with deflection like a tilting joystick; the trail
+	// hangs halfway, the gauge stays at screen depth
+	int pct = stick_pct(&st.stick[panel]);
+	if (pct > 100) pct = 100;
+	int knob = (DEPTH_KNOB_REST + (DEPTH_KNOB_FULL - DEPTH_KNOB_REST) * pct / 100) * 256;
+	int depth[3] = { 0, knob / 2, knob };
+	eye_shifts(depth, slider, left, right);
 }
 
 int ui_click(int *pan, int *pitch) {

@@ -1,9 +1,10 @@
 // Host-side preview: runs the UI with scripted input and writes both screens,
 // stacked like the console, to a PPM. Build from the repo root:
 //   gcc -O2 -Iinclude tools/preview.c source/common/*.c -o build-host/preview -lm
-//   build-host/preview out.ppm [frames] [scenario] [3d|sides]
+//   build-host/preview out.ppm [frames] [scenario] [3d|sides|sides3d]
 // With "3d" the image holds the top screen's left eye above its right eye, at
-// full 3D slider; with "sides" the top image is the 3DS side panels. Build with
+// full 3D slider; "sides" shows the 3DS side panels flat and "sides3d" their
+// left eye above their right eye. Build with
 // -D__3DS__ for the 3DS header text, moving sticks and ZL / ZR presses.
 #include <math.h>
 #include <stdio.h>
@@ -18,6 +19,7 @@
 
 static uint8_t top[SCR_W * SCR_H], bottom[SCR_W * SCR_H];
 static uint8_t layer[3][SCR_W * SCR_H];
+static uint8_t panel[SCR_W * SCR_H];
 static uint32_t vram[SCR_W * SCR_H / 4];
 
 static void tap(UiInput *in, int x, int y) {
@@ -96,6 +98,7 @@ int main(int argc, char **argv) {
 	int scenario = argc > 3 ? atoi(argv[3]) : 0;
 	int stereo = argc > 4 && strcmp(argv[4], "3d") == 0;
 	int sides = argc > 4 && strcmp(argv[4], "sides") == 0;
+	int sides3d = argc > 4 && strcmp(argv[4], "sides3d") == 0;
 
 	ui_init();
 	UiInput in;
@@ -114,6 +117,22 @@ int main(int argc, char **argv) {
 		ui_stereo_shifts(256, shift_l, shift_r);
 		gfx_compose(top, layers, shift_l, 3);
 		gfx_compose(bottom, layers, shift_r, 3);
+	} else if (sides3d) {
+		static const int bits[3] = { UI_SIDE_BASE, UI_SIDE_TRAIL, UI_SIDE_KNOB };
+		for (int i = 0; i < 3; i++) ui_draw_sides_layers(layer[i], bits[i]);
+		const uint8_t *const layers[3] = { layer[0], layer[1], layer[2] };
+		memset(top, 0, sizeof(top));
+		memset(bottom, 0, sizeof(bottom));
+		for (int p = 0; p < 2; p++) { // each panel at its own depth, as on the 3DS
+			int shift[2][3];
+			ui_side_stereo_shifts(p, 256, shift[0], shift[1]);
+			for (int e = 0; e < 2; e++) {
+				gfx_compose(panel, layers, shift[e], 3);
+				uint8_t *dst = e ? bottom : top;
+				for (int y = 0; y < SCR_H; y++)
+					memcpy(dst + y * SCR_W + p * SIDE_W, panel + y * SCR_W + p * SIDE_W, SIDE_W);
+			}
+		}
 	} else if (sides) {
 		ui_draw_sides(top);
 		ui_draw_bottom(bottom);
