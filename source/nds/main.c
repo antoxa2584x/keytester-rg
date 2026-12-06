@@ -3,31 +3,20 @@
 // at the next vblank, so the picture never tears.
 #include <nds.h>
 
+#include "click.h"
 #include "gfx.h"
 #include "ui.h"
 
 #define PAGE_BASE(page) ((page) * 4) // 64KB bitmap = 4 x 16KB map-base units
 
-#define CLICK_RATE 32768
-#define CLICK_LEN 640 // ~20ms
 #define CLICK_VOLUME 90
 
 static uint8_t fb_top[SCR_W * SCR_H] __attribute__((aligned(4)));
 static uint8_t fb_bottom[SCR_W * SCR_H] __attribute__((aligned(4)));
 static int8_t click_pcm[CLICK_LEN] __attribute__((aligned(32)));
 
-// Mechanical tick: a burst of noise over a 2kHz square, decaying fast.
 static void make_click(void) {
-	uint32_t seed = 0x1234567;
-	int env = 127 << 8;
-	for (int i = 0; i < CLICK_LEN; i++) {
-		seed = seed * 1664525u + 1013904223u;
-		int noise = (int)(seed >> 24) - 128;
-		int square = ((i * 2000 / CLICK_RATE) & 1) ? 64 : -64;
-		int s = ((noise + square) / 2) * (env >> 8) / 127;
-		click_pcm[i] = (int8_t)(s > 127 ? 127 : s < -128 ? -128 : s);
-		env -= env / 90; // ~2.7ms time constant
-	}
+	click_generate(click_pcm);
 	DC_FlushRange(click_pcm, sizeof(click_pcm)); // the ARM7 reads it from RAM
 }
 
@@ -36,7 +25,7 @@ static void play_click(void) {
 	if (!ui_click(&pan, &pitch)) return;
 	// each key ticks at a slightly different pitch, panned to where it sits
 	soundPlaySample(click_pcm, SoundFormat_8Bit, sizeof(click_pcm),
-		CLICK_RATE + pitch * 1200, CLICK_VOLUME, pan, false, 0);
+		click_rate(pitch), CLICK_VOLUME, pan, false, 0);
 }
 
 static void set_page(int page) {

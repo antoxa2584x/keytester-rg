@@ -122,6 +122,20 @@ void gfx_palette(uint32_t out[32], uint32_t phosphor, int brightness) {
 	}
 }
 
+void gfx_compose(uint8_t *out, const uint8_t *const layers[], const int shift[], int n) {
+	memset(out, 0, SCR_W * SCR_H);
+	for (int l = 0; l < n; l++) {
+		int s = shift[l];
+		int x0 = s > 0 ? s : 0, x1 = s < 0 ? SCR_W + s : SCR_W;
+		for (int y = 0; y < SCR_H; y++) {
+			const uint8_t *src = layers[l] + y * SCR_W - s;
+			uint8_t *dst = out + y * SCR_W;
+			for (int x = x0; x < x1; x++)
+				if (src[x] > dst[x]) dst[x] = src[x];
+		}
+	}
+}
+
 void gfx_present(volatile uint32_t *dst, const uint8_t *fb) {
 	const uint32_t *src = (const uint32_t *)fb;
 	for (int y = 0; y < SCR_H; y++) {

@@ -1,7 +1,9 @@
 // Host-side preview: runs the UI with scripted input and writes both screens,
 // stacked like the console, to a PPM. Build from the repo root:
-//   gcc -O2 -Iinclude tools/preview.c source/ui.c source/gfx.c source/fonts.c -o build/preview
-//   build/preview out.ppm [frames] [scenario]
+//   gcc -O2 -Iinclude tools/preview.c source/common/*.c -o build-host/preview
+//   build/preview out.ppm [frames] [scenario] [3d]
+// With "3d" the image holds the top screen's left eye above its right eye, at
+// full 3D slider (build with -D__3DS__ for the 3DS header text).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +15,7 @@
 #define SCALE 2
 
 static uint8_t top[SCR_W * SCR_H], bottom[SCR_W * SCR_H];
+static uint8_t layer[3][SCR_W * SCR_H];
 static uint32_t vram[SCR_W * SCR_H / 4];
 
 static void tap(UiInput *in, int x, int y) {
@@ -74,6 +77,7 @@ int main(int argc, char **argv) {
 	const char *out = argc > 1 ? argv[1] : "preview.ppm";
 	int frames = argc > 2 ? atoi(argv[2]) : 120;
 	int scenario = argc > 3 ? atoi(argv[3]) : 0;
+	int stereo = argc > 4 && strcmp(argv[4], "3d") == 0;
 
 	ui_init();
 	UiInput in;
@@ -81,8 +85,18 @@ int main(int argc, char **argv) {
 		script(f, scenario, &in);
 		ui_update(&in);
 	}
-	ui_draw_top(top);
-	ui_draw_bottom(bottom);
+	if (stereo) {
+		static const int bits[3] = { UI_LAYER_BACK, UI_LAYER_MID, UI_LAYER_FRONT };
+		for (int i = 0; i < 3; i++) ui_draw_top_layers(layer[i], bits[i]);
+		const uint8_t *const layers[3] = { layer[0], layer[1], layer[2] };
+		int shift_l[3], shift_r[3];
+		ui_stereo_shifts(256, shift_l, shift_r);
+		gfx_compose(top, layers, shift_l, 3);
+		gfx_compose(bottom, layers, shift_r, 3);
+	} else {
+		ui_draw_top(top);
+		ui_draw_bottom(bottom);
+	}
 
 	uint32_t pal[32];
 	gfx_palette(pal, ui_phosphor(), ui_brightness());

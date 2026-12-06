@@ -3,3 +3,6 @@ build-host/
 *.elf
 *.nds
 *.map
+3ds/build/
+*.3dsx
+*.smdh

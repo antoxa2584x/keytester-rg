@@ -5,7 +5,7 @@ VT323 is drawn on a grid of 80-unit rows (1000 units/em), so an em of
 crisp; columns keep their sub-pixel coverage as intensity, which reads as
 phosphor bleed. Larger sizes get a glow halo baked into the bitmap.
 
-Usage: python tools/gen_fonts.py   (writes source/fonts.c, include/fonts.h)
+Usage: python tools/gen_fonts.py   (writes source/common/fonts.c, include/fonts.h)
 """
 import os
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -69,7 +69,7 @@ def main():
         c_out.append("")
         h_out.append(f"extern const Font {name}; // advance {adv}px, cell {cell_h}px, caps {7 * row_px}px")
     h_out += ["", "#endif", ""]
-    with open(os.path.join(ROOT, "source", "fonts.c"), "w", newline="\n") as f:
+    with open(os.path.join(ROOT, "source", "common", "fonts.c"), "w", newline="\n") as f:
         f.write("\n".join(c_out))
     with open(os.path.join(ROOT, "include", "fonts.h"), "w", newline="\n") as f:
         f.write("\n".join(h_out))

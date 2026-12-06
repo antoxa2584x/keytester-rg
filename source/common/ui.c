@@ -12,7 +12,21 @@
 #define GLITCH_FRAMES 8
 #define BOOT_FRAMES 18
 #define EXIT_HOLD_FRAMES 90
+#define POP_FRAMES 16
+// 3D disparity of the top-screen layers in pixels at full slider
+#define DEPTH_BACK -6
+#define DEPTH_MID -2
+#define DEPTH_FRONT 5
+#define DEPTH_POP 5 // extra, right after a press
 #define MAX_COUNT 999999u
+
+#ifdef __3DS__
+#define HEADER_TEXT "> keytest.3dsx --count"
+#define CPU_TEXT "ARM11 OK"
+#else
+#define HEADER_TEXT "> keytest.nds --count"
+#define CPU_TEXT "ARM9 OK"
+#endif
 
 enum { SH_RECT, SH_RECT_SMALL, SH_CIRCLE, SH_DPAD };
 enum { DIR_UP, DIR_RIGHT, DIR_DOWN, DIR_LEFT };
@@ -61,6 +75,7 @@ static struct {
 	int persist[NKEYS];    // 15 while held, then fades like phosphor
 	int ripple[NKEYS];     // frames since press, RIPPLE_FRAMES = idle
 	int glitch;            // frames since any press
+	int pop;               // frames since any press, for the 3D pop-out
 	LogLine log[NLOG];     // newest first
 	int nlog;
 	uint32_t held;
@@ -97,6 +112,7 @@ void ui_init(void) {
 	memset(&st, 0, sizeof(st));
 	st.last = -1;
 	st.glitch = GLITCH_FRAMES;
+	st.pop = POP_FRAMES;
 	for (int i = 0; i < NKEYS; i++) st.ripple[i] = RIPPLE_FRAMES;
 	push_log("keytest ready");
 }
@@ -114,6 +130,7 @@ void ui_update(const UiInput *in) {
 			st.last = i;
 			st.ripple[i] = 0;
 			st.glitch = 0;
+			st.pop = 0;
 			int cx = keys[i].shape == SH_CIRCLE ? keys[i].x : keys[i].x + keys[i].w / 2;
 			st.click = 1;
 			st.click_pan = cx * 127 / (SCR_W - 1);
@@ -127,6 +144,7 @@ void ui_update(const UiInput *in) {
 		else if (st.persist[i] > 0) st.persist[i]--;
 	}
 	if (st.glitch < GLITCH_FRAMES) st.glitch++;
+	if (st.pop < POP_FRAMES) st.pop++;
 	for (int i = 0; i < st.nlog; i++) st.log[i].age++;
 
 	st.touching = in->touching;
@@ -182,54 +200,64 @@ static void text_right(uint8_t *fb, const Font *f, int right, int y, const char 
 }
 
 void ui_draw_top(uint8_t *fb) {
+	ui_draw_top_layers(fb, UI_LAYER_ALL);
+}
+
+void ui_draw_top_layers(uint8_t *fb, int layers) {
 	char buf[32];
 	gfx_clear(fb, 0);
 
-	gfx_text(fb, &font_small, 8, 2, "> keytest.nds --count", 10, TEXT_GLOW, -1);
-	text_right(fb, &font_small, 248, 2, "ARM9 OK", 10);
+	if (layers & UI_LAYER_BACK) {
+		gfx_text(fb, &font_small, 8, 2, HEADER_TEXT, 10, TEXT_GLOW, -1);
+		text_right(fb, &font_small, 248, 2, CPU_TEXT, 10);
 
-	// total and last key jolt sideways for a moment on every press
-	int dx = 0, v = 15;
-	if (st.glitch < GLITCH_FRAMES / 2) { dx = -2; v = 9; }
-	else if (st.glitch < GLITCH_FRAMES) dx = 1;
-	snprintf(buf, sizeof(buf), "%06lu", (unsigned long)st.total);
-	gfx_text(fb, &font_big, 6 + dx, 10, buf, v, TEXT_GLOW, -1);
-	text_right(fb, &font_small, 248, 23, "LAST", 10);
-	text_right(fb, &font_medium, 248 + dx, 30, st.last < 0 ? "--" : keys[st.last].tag, v);
-
-	for (int i = 0; i < NKEYS; i++) {
-		int x = 8 + (i % 4) * 60, y = 62 + (i / 4) * 12;
-		int p = st.persist[i];
-		snprintf(buf, sizeof(buf), "[%s]", keys[i].tag);
-		char num[8];
-		snprintf(num, sizeof(num), "%03lu", (unsigned long)st.counts[i]);
-		if (p > 0) gfx_fill(fb, x, y, 56, 11, p);
-		if (i == st.last && p < 8) gfx_rect(fb, x, y, 56, 11, 6, 0);
-		int mode = p >= 8 ? TEXT_INVERT : TEXT_GLOW;
-		gfx_text(fb, &font_small, x + 3, y - 1, buf, 15, mode, -1);
-		gfx_text(fb, &font_small, x + 53 - gfx_text_width(&font_small, num), y - 1, num, 15, mode, -1);
+		static const int log_v[NLOG] = { 15, 12, 9, 7, 5 };
+		for (int i = 0; i < st.nlog; i++)
+			gfx_text(fb, &font_small, 8, 166 - i * 10, st.log[i].text, log_v[i], TEXT_GLOW, st.log[i].age * 2);
+		gfx_text(fb, &font_small, 8, 178, ">", 15, TEXT_GLOW, -1);
+		if ((st.frame / 30) % 2 == 0) gfx_fill(fb, 8 + 2 * 6, 181, 5, 8, 15);
 	}
 
-	// live view of everything held right now, for multi-key / ghosting checks
-	gfx_text(fb, &font_small, 8, 103, "HELD", 7, TEXT_GLOW, -1);
-	int hx = 8 + 5 * 6, any = 0;
-	for (int i = 0; i < NKEYS; i++) {
-		if (!(st.held & keys[i].bit)) continue;
-		gfx_text(fb, &font_small, hx, 103, keys[i].tag, 15, TEXT_GLOW, -1);
-		hx += (gfx_text_width(&font_small, keys[i].tag) + 6);
-		any = 1;
+	if (layers & UI_LAYER_FRONT) {
+		// total and last key jolt sideways for a moment on every press
+		int dx = 0, v = 15;
+		if (st.glitch < GLITCH_FRAMES / 2) { dx = -2; v = 9; }
+		else if (st.glitch < GLITCH_FRAMES) dx = 1;
+		snprintf(buf, sizeof(buf), "%06lu", (unsigned long)st.total);
+		gfx_text(fb, &font_big, 6 + dx, 10, buf, v, TEXT_GLOW, -1);
+		text_right(fb, &font_small, 248, 23, "LAST", 10);
+		text_right(fb, &font_medium, 248 + dx, 30, st.last < 0 ? "--" : keys[st.last].tag, v);
 	}
-	if (!any) gfx_text(fb, &font_small, hx, 103, "none", 5, TEXT_GLOW, -1);
-	if (st.touching) snprintf(buf, sizeof(buf), "TOUCH %03d,%03d", st.tx, st.ty);
-	else snprintf(buf, sizeof(buf), "TOUCH ---,---");
-	text_right(fb, &font_small, 248, 103, buf, st.touching ? 15 : 5);
-	gfx_hline(fb, 8, 117, 240, 3, 2);
 
-	static const int log_v[NLOG] = { 15, 12, 9, 7, 5 };
-	for (int i = 0; i < st.nlog; i++)
-		gfx_text(fb, &font_small, 8, 166 - i * 10, st.log[i].text, log_v[i], TEXT_GLOW, st.log[i].age * 2);
-	gfx_text(fb, &font_small, 8, 178, ">", 15, TEXT_GLOW, -1);
-	if ((st.frame / 30) % 2 == 0) gfx_fill(fb, 8 + 2 * 6, 181, 5, 8, 15);
+	if (layers & UI_LAYER_MID) {
+		for (int i = 0; i < NKEYS; i++) {
+			int x = 8 + (i % 4) * 60, y = 62 + (i / 4) * 12;
+			int p = st.persist[i];
+			snprintf(buf, sizeof(buf), "[%s]", keys[i].tag);
+			char num[8];
+			snprintf(num, sizeof(num), "%03lu", (unsigned long)st.counts[i]);
+			if (p > 0) gfx_fill(fb, x, y, 56, 11, p);
+			if (i == st.last && p < 8) gfx_rect(fb, x, y, 56, 11, 6, 0);
+			int mode = p >= 8 ? TEXT_INVERT : TEXT_GLOW;
+			gfx_text(fb, &font_small, x + 3, y - 1, buf, 15, mode, -1);
+			gfx_text(fb, &font_small, x + 53 - gfx_text_width(&font_small, num), y - 1, num, 15, mode, -1);
+		}
+
+		// live view of everything held right now, for multi-key / ghosting checks
+		gfx_text(fb, &font_small, 8, 103, "HELD", 7, TEXT_GLOW, -1);
+		int hx = 8 + 5 * 6, any = 0;
+		for (int i = 0; i < NKEYS; i++) {
+			if (!(st.held & keys[i].bit)) continue;
+			gfx_text(fb, &font_small, hx, 103, keys[i].tag, 15, TEXT_GLOW, -1);
+			hx += (gfx_text_width(&font_small, keys[i].tag) + 6);
+			any = 1;
+		}
+		if (!any) gfx_text(fb, &font_small, hx, 103, "none", 5, TEXT_GLOW, -1);
+		if (st.touching) snprintf(buf, sizeof(buf), "TOUCH %03d,%03d", st.tx, st.ty);
+		else snprintf(buf, sizeof(buf), "TOUCH ---,---");
+		text_right(fb, &font_small, 248, 103, buf, st.touching ? 15 : 5);
+		gfx_hline(fb, 8, 117, 240, 3, 2);
+	}
 
 	boot_mask(fb);
 }
@@ -342,6 +370,22 @@ int ui_brightness(void) {
 
 int ui_exit_requested(void) {
 	return st.exit;
+}
+
+static int div_round(int a, int b) {
+	return a >= 0 ? (a + b / 2) / b : -((-a + b / 2) / b);
+}
+
+void ui_stereo_shifts(int slider, int left[3], int right[3]) {
+	// disparity in 1/256 px at full slider: back, mid, front
+	int depth[3] = { DEPTH_BACK * 256, DEPTH_MID * 256, DEPTH_FRONT * 256 };
+	int t = POP_FRAMES - st.pop; // eases back from full pop-out: (1 - t)^2
+	depth[2] += DEPTH_POP * 256 * t * t / (POP_FRAMES * POP_FRAMES);
+	for (int i = 0; i < 3; i++) {
+		int d = depth[i] * slider / 256;
+		left[i] = div_round(d, 512);
+		right[i] = left[i] - div_round(d, 256);
+	}
 }
 
 int ui_click(int *pan, int *pitch) {

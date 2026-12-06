@@ -4,13 +4,13 @@
 
 # Key Tester
 
-**A button tester for the Nintendo DS with a glowing phosphor-terminal look.**
+**A button tester for the Nintendo DS and 3DS with a glowing phosphor-terminal look.**
 
-Every press is counted, logged and lit up on both screens, with a click.
+Every press is counted, logged and lit up on both screens, with a click. On 3DS the top screen is in stereoscopic 3D.
 
 [![Download](https://img.shields.io/github/v/release/antoxa2584x/keytester-rg?label=download&color=6bff8f&labelColor=070b08)](https://github.com/antoxa2584x/keytester-rg/releases/latest)
-![Platform](https://img.shields.io/badge/platform-Nintendo%20DS%20%2F%20DSi-6be4ff?labelColor=070b08)
-![Built with](https://img.shields.io/badge/built%20with-devkitARM%20%2B%20libnds-ffb347?labelColor=070b08)
+![Platform](https://img.shields.io/badge/platform-DS%20%7C%20DSi%20%7C%203DS%20%7C%20New%203DS-6be4ff?labelColor=070b08)
+![Built with](https://img.shields.io/badge/built%20with-devkitARM%20%2B%20libnds%20%2B%20libctru-ffb347?labelColor=070b08)
 [![License: MIT](https://img.shields.io/badge/license-MIT-f0f0f0?labelColor=070b08)](LICENSE)
 
 <img src="docs/hero.png" alt="Key Tester in green, amber and cyan phosphor">
@@ -28,6 +28,7 @@ Every press is counted, logged and lit up on both screens, with a click.
 | **Click sound** | A short mechanical tick, panned left or right to where the button sits, with a slightly different pitch per key |
 | **CRT effects** | Scanlines, glow, afterglow on released buttons, a ring on each press, flicker, power-on animation |
 | **4 phosphors** | Green, amber, cyan and white |
+| **3D on 3DS** | The top screen is split into depth layers that follow the 3D slider: the log sinks into the screen and the counter pops out, jumping further forward on each press |
 
 <div align="center">
 <img src="docs/demo.gif" width="420" alt="Key Tester running">
@@ -47,19 +48,39 @@ Every press is counted, logged and lit up on both screens, with a click.
 
 ## Install
 
-1. Download `keytester.nds` from the [latest release](https://github.com/antoxa2584x/keytester-rg/releases/latest).
-2. Copy it to your flashcart or SD card (TWiLight Menu++, nds-bootstrap, or a DSi/3DS homebrew launcher).
-3. Or run it in an emulator such as [melonDS](https://melonds.kuribo64.net/) or DeSmuME.
+Download from the [latest release](https://github.com/antoxa2584x/keytester-rg/releases/latest):
+
+| Console | File | How |
+|---|---|---|
+| DS / DSi | `keytester.nds` | Flashcart, TWiLight Menu++ or nds-bootstrap; emulators: [melonDS](https://melonds.kuribo64.net/), DeSmuME |
+| 3DS / 2DS / New 3DS | `keytester.3dsx` | Copy to `sdmc:/3ds/` and start it from the Homebrew Launcher |
+
+The `.nds` also runs on 3DS through TWiLight Menu++, but only the `.3dsx` has the 3D top screen.
+
+<br clear="right">
+
+## 3DS version
+
+<img src="docs/3ds.png" width="430" align="right" alt="3DS version, top screen shown as a red/cyan anaglyph">
+
+The same tester, built natively with libctru:
+
+- **Stereoscopic 3D top screen.** The header and log sit 6 px into the screen, the key grid just behind it, and the counter 5 px in front, jumping out another 5 px when you press a key. Depth follows the 3D slider; with the slider down it is flat. (The screenshot shows the two eyes as a red/cyan anaglyph.)
+- **Pixel-perfect.** The 256×192 picture is shown 1:1 in the middle of both screens, framed by a dim bezel, rather than blurrily stretched.
+- **New 3DS** runs it at 804 MHz.
+- **Click sound** needs the DSP firmware dump (`sdmc:/3ds/dspfirm.cdc`, made by DSP1). Without it the app runs silently.
+- Exit with **START + SELECT** or the HOME button.
 
 <br clear="right">
 
 ## Build from source
 
-Needs [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the `nds-dev` group (devkitARM + libnds 2.x).
+Needs [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the `nds-dev` group (devkitARM + libnds 2.x) for DS, and `3ds-dev` (libctru) for 3DS.
 
 ```sh
-make            # Linux / macOS, with DEVKITPRO and DEVKITARM set
-bash build.sh   # sets the devkitPro environment for you
+bash build.sh        # both: keytester.nds and 3ds/keytester.3dsx
+bash build.sh nds    # DS only  (same as: make)
+bash build.sh 3ds    # 3DS only (same as: make -C 3ds)
 ```
 
 On Windows, build inside WSL:
@@ -70,25 +91,33 @@ wsl -d Ubuntu --cd /mnt/c/path/to/keytester-rg -- bash build.sh
 
 ### PC preview
 
-The UI code doesn't depend on the DS, so the screens can be rendered on a PC with scripted input:
+The UI code doesn't depend on either console, so the screens can be rendered on a PC with scripted input:
 
 ```sh
-gcc -O2 -Iinclude tools/preview.c source/ui.c source/gfx.c source/fonts.c -o build-host/preview
-build-host/preview out.ppm 120 0      # frames, scenario 0-3
-python tools/make_screenshots.py      # regenerates everything in docs/
+gcc -O2 -Iinclude tools/preview.c source/common/*.c -o build-host/preview
+gcc -O2 -D__3DS__ -Iinclude tools/preview.c source/common/*.c -o build-host/preview3ds
+build-host/preview out.ppm 120 0          # frames, scenario 0-3
+build-host/preview3ds out.ppm 104 0 3d    # top screen left + right eye
+python tools/make_screenshots.py          # regenerates everything in docs/
 ```
 
 ## How it works
 
-Both screens run as 8-bit bitmaps. Each frame is drawn in main RAM as phosphor intensities (0–15), mixed so overlapping light adds up, and then copied to a hidden VRAM page. The copy dims every odd line to make the scanlines, and the hidden page is shown at the next vblank, so the picture never tears. Changing phosphor colour or flickering only rewrites the palette.
+Each frame is drawn in main RAM as phosphor intensities (0–15), mixed so overlapping light adds up. The shared code doesn't know which console it runs on; a small entry point per console turns intensities into colours through a 32-entry palette, with the second half dimmed for the scanlines. Changing phosphor colour or flickering only rewrites the palette.
+
+- **DS:** both screens are 8-bit bitmaps, double-buffered in VRAM. A frame is copied to the hidden page and shown at the next vblank, so the picture never tears.
+- **3DS:** the top screen is drawn as three depth layers. Each eye's image merges them with a horizontal shift scaled by the 3D slider, then both go to the RGB565 framebuffers.
 
 | Path | What |
 |---|---|
-| `source/main.c` | DS hardware setup, input, page flips, click sound |
-| `source/ui.c` | Tester state and both screens |
-| `source/gfx.c` | Intensity renderer, palette, scanline pass |
-| `source/fonts.c` | Generated by `tools/gen_fonts.py` from VT323 |
-| `tools/gen_icon.py` | Draws the menu icon `icon.bmp` |
+| `source/common/ui.c` | Tester state, both screens, 3D layer depths |
+| `source/common/gfx.c` | Intensity renderer, palette, scanline pass, stereo compositing |
+| `source/common/click.c` | Synthesises the click sound |
+| `source/common/fonts.c` | Generated by `tools/gen_fonts.py` from VT323 |
+| `source/nds/main.c` | DS: video setup, input, page flips, sound |
+| `source/3ds/main.c` | 3DS: stereo top screen, framebuffers, touch, ndsp sound |
+| `3ds/Makefile` | 3DS build (`3ds/icon.png` is its 48×48 icon) |
+| `tools/gen_icon.py` | Draws both menu icons |
 | `tools/preview.c` | PC renderer for screenshots |
 
 ## License
@@ -98,4 +127,4 @@ Both screens run as 8-bit bitmaps. Each frame is drawn in main RAM as phosphor i
 ## Credits
 
 - Font: [VT323](https://fonts.google.com/specimen/VT323) by Peter Hull, SIL Open Font License 1.1 (`tools/fonts/OFL.txt`)
-- Built with [devkitPro](https://devkitpro.org/) devkitARM and libnds
+- Built with [devkitPro](https://devkitpro.org/) devkitARM, libnds and libctru

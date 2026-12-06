@@ -37,6 +37,10 @@ int gfx_text_width(const Font *f, const char *s);
 // scanlines. brightness is 0..256.
 void gfx_palette(uint32_t out[32], uint32_t phosphor, int brightness);
 
+// Merges n layers into out, each moved shift[i] pixels to the right
+// (max-blended, so light adds up). One eye of a stereoscopic frame.
+void gfx_compose(uint8_t *out, const uint8_t *const layers[], const int shift[], int n);
+
 // Copies a frame into 32-bit-wide destination memory, dimming odd lines.
 void gfx_present(volatile uint32_t *dst, const uint8_t *fb);
 

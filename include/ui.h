@@ -18,10 +18,24 @@ typedef struct {
 	int tx, ty;
 } UiInput;
 
+// Top-screen depth layers for stereoscopic 3D, back to front.
+enum {
+	UI_LAYER_BACK = 1 << 0,  // header and log, deepest into the screen
+	UI_LAYER_MID = 1 << 1,   // key grid and held keys
+	UI_LAYER_FRONT = 1 << 2, // total and last key, popping out
+	UI_LAYER_ALL = 7,
+};
+
 void ui_init(void);
 void ui_update(const UiInput *in);
-void ui_draw_top(uint8_t *fb);
+void ui_draw_top(uint8_t *fb); // all layers
+void ui_draw_top_layers(uint8_t *fb, int layers);
 void ui_draw_bottom(uint8_t *fb);
+
+// Per-eye horizontal shifts of the BACK, MID and FRONT layers for a 3D slider
+// position of 0..256. Positive disparity pops out of the screen, and the
+// front layer jumps further out right after a press.
+void ui_stereo_shifts(int slider, int left[3], int right[3]);
 
 uint32_t ui_phosphor(void); // RGB888 of the current phosphor colour
 int ui_brightness(void);    // 0..256, dips briefly for CRT flicker

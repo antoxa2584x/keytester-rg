@@ -26,7 +26,7 @@ include $(DEVKITARM)/ds_rules
 #---------------------------------------------------------------------------------
 TARGET   := keytester
 BUILD    := build
-SOURCES  := source
+SOURCES  := source/common source/nds
 INCLUDES := include
 DATA     := data
 GRAPHICS :=

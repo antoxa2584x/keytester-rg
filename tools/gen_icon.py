@@ -136,5 +136,12 @@ img = Image.new("P", (32, 32))
 flat = [v for rgb in PALETTE for v in rgb]
 img.putpalette(flat + [0] * (768 - len(flat)))
 img.putdata([c for row in px for c in row])
+
+# 3DS: 48x48 with real alpha. Doubling the pixel art first keeps its edges
+# from smearing when it is brought down to 1.5x.
+rgba = img.convert("RGBA")
+rgba.putdata([(0, 0, 0, 0) if p[:3] == PALETTE[T] else p for p in rgba.getdata()])
+rgba.resize((64, 64), Image.NEAREST).resize((48, 48), Image.LANCZOS).save(os.path.join(ROOT, "3ds", "icon.png"))
+
 if "--preview" in sys.argv:
     img.convert("RGB").resize((256, 256), Image.NEAREST).save(os.path.join(ROOT, "build-host", "icon_preview.png"))
