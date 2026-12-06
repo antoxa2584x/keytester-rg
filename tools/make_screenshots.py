@@ -1,0 +1,69 @@
+"""Render README screenshots with the host preview, framed in a DS shell.
+
+Build the preview first (see README), then: python tools/make_screenshots.py
+Writes docs/hero.png, docs/demo.gif, docs/exit.png and docs/icon.png.
+"""
+import os
+import subprocess
+import tempfile
+from PIL import Image, ImageDraw
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PREVIEW = os.path.join(ROOT, "build-host", "preview.exe" if os.name == "nt" else "preview")
+DOCS = os.path.join(ROOT, "docs")
+SCR_W, SCR_H, GAP = 512, 384, 16  # preview output is 2x, screens stacked with a gap
+SHELL, HINGE, PAD = (38, 42, 53), (26, 29, 37), 20
+
+
+def render(frames, scenario):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "f.ppm")
+        subprocess.run([PREVIEW, path, str(frames), str(scenario)], check=True)
+        im = Image.open(path).convert("RGB")
+        im.load()
+    return im.crop((0, 0, SCR_W, SCR_H)), im.crop((0, SCR_H + GAP, SCR_W, 2 * SCR_H + GAP))
+
+
+def framed(top, bottom):
+    w, h = SCR_W + 2 * PAD, SCR_H + 2 * PAD
+    out = Image.new("RGBA", (w, 2 * h + 14), (0, 0, 0, 0))
+    d = ImageDraw.Draw(out)
+    d.rounded_rectangle([0, 0, w - 1, h - 1], 26, fill=SHELL)
+    d.rectangle([24, h, w - 25, h + 13], fill=HINGE)
+    d.rounded_rectangle([0, h + 14, w - 1, 2 * h + 13], 26, fill=SHELL)
+    out.paste(top, (PAD, PAD))
+    out.paste(bottom, (PAD, h + 14 + PAD))
+    return out
+
+
+def main():
+    os.makedirs(DOCS, exist_ok=True)
+
+    shots = [framed(*render(120, 0)), framed(*render(90, 2)), framed(*render(80, 3))]
+    gap = 40
+    hero = Image.new("RGBA", (sum(s.width for s in shots) + gap * (len(shots) + 1), shots[0].height + 2 * gap), (17, 19, 26, 255))
+    x = gap
+    for s in shots:
+        hero.alpha_composite(s, (x, gap))
+        x += s.width + gap
+    hero = hero.resize((hero.width // 2, hero.height // 2), Image.LANCZOS)
+    hero.convert("RGB").save(os.path.join(DOCS, "hero.png"), optimize=True)
+
+    framed(*render(70, 1)).save(os.path.join(DOCS, "exit.png"), optimize=True)
+
+    frames = []
+    for f in range(4, 132, 2):
+        im = framed(*render(f, 0))
+        bg = Image.new("RGB", im.size, (17, 19, 26))
+        bg.paste(im, (0, 0), im)
+        frames.append(bg.resize((im.width * 3 // 4, im.height * 3 // 4), Image.LANCZOS).quantize(64))
+    frames[0].save(os.path.join(DOCS, "demo.gif"), save_all=True, append_images=frames[1:],
+                   duration=33, loop=0, optimize=True)
+
+    icon = Image.open(os.path.join(ROOT, "icon.bmp")).convert("RGBA")
+    icon.putdata([(0, 0, 0, 0) if p[:3] == (255, 0, 255) else p for p in icon.getdata()])
+    icon.resize((128, 128), Image.NEAREST).save(os.path.join(DOCS, "icon.png"))
+
+
+if __name__ == "__main__":
+    main()

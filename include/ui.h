@@ -1,0 +1,34 @@
+// Key tester state and screens. Platform independent: main.c feeds it DS
+// input, tools/preview.c feeds it scripted input on a PC.
+#ifndef UI_H
+#define UI_H
+
+#include <stdint.h>
+
+// Same bit layout as libnds KEY_* so keysHeld() can be passed straight in.
+enum {
+	K_A = 1 << 0, K_B = 1 << 1, K_SELECT = 1 << 2, K_START = 1 << 3,
+	K_RIGHT = 1 << 4, K_LEFT = 1 << 5, K_UP = 1 << 6, K_DOWN = 1 << 7,
+	K_R = 1 << 8, K_L = 1 << 9, K_X = 1 << 10, K_Y = 1 << 11,
+};
+
+typedef struct {
+	uint32_t held, down; // key bitmasks
+	int touching, touch_down; // stylus on screen / landed this frame
+	int tx, ty;
+} UiInput;
+
+void ui_init(void);
+void ui_update(const UiInput *in);
+void ui_draw_top(uint8_t *fb);
+void ui_draw_bottom(uint8_t *fb);
+
+uint32_t ui_phosphor(void); // RGB888 of the current phosphor colour
+int ui_brightness(void);    // 0..256, dips briefly for CRT flicker
+int ui_exit_requested(void);
+
+// Whether this frame should click. pan is 0 (left) .. 127 (right), from the
+// button's place on the console; pitch is 0..NKEYS, higher for touch controls.
+int ui_click(int *pan, int *pitch);
+
+#endif
