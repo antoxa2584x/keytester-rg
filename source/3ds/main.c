@@ -1,5 +1,7 @@
 // 3DS / New 3DS entry point. The shared 256x192 UI is shown 1:1 in the middle
-// of each screen (no blurry scaling), framed by a dim bezel. The top screen is
+// of each screen (no blurry scaling), framed by a dim bezel; the top screen's
+// margins show ZL + Circle Pad on the left and ZR + C-stick on the right,
+// where they sit on the console. The top screen is
 // stereoscopic: its depth layers are composited per eye with a parallax that
 // follows the 3D slider, so the log sinks into the screen and the counter
 // pops out, jumping further forward on every press.
@@ -17,14 +19,17 @@
 #define TOP_OX ((TOP_W - SCR_W) / 2)
 #define BOT_OX ((BOT_W - SCR_W) / 2)
 #define OY ((LCD_H - SCR_H) / 2)
+#define SIDE_L_X (TOP_OX - 6 - SIDE_W)     // side panels, clear of the bezel
+#define SIDE_R_X (TOP_OX + SCR_W + 6)
 
-#define DS_KEYS 0xfff // A..Y share the DS bit layout
+#define KEYS (0xfff | KEY_ZL | KEY_ZR) // A..Y share the DS bit layout
 #define VOICES 4
 #define CLICK_VOLUME 0.7f
 
 static uint8_t layer[3][SCR_W * SCR_H];
 static uint8_t eye[2][SCR_W * SCR_H];
 static uint8_t bottom[SCR_W * SCR_H];
+static uint8_t sides[SCR_W * SCR_H];
 static u16 pal[32];
 
 static int8_t *click_pcm;
@@ -103,10 +108,11 @@ static void draw_bezel(u16 *fb, int scr_w, int ox) {
 	put(fb, x1 - 1, y1 - 1, pal[4]);
 }
 
-// Writes a 256x192 intensity frame at (ox, OY), dimming odd lines for scanlines.
-static void blit(u16 *fb, const uint8_t *src, int ox) {
-	for (int sx = 0; sx < SCR_W; sx++) {
-		u16 *col = fb + (ox + sx) * LCD_H + (LCD_H - 1 - OY);
+// Writes columns sx0..sx0+w-1 of a 256x192 intensity frame at (ox, OY),
+// dimming odd lines for scanlines.
+static void blit(u16 *fb, const uint8_t *src, int sx0, int w, int ox) {
+	for (int sx = sx0; sx < sx0 + w; sx++) {
+		u16 *col = fb + (ox + sx - sx0) * LCD_H + (LCD_H - 1 - OY);
 		for (int sy = 0; sy < SCR_H; sy++)
 			col[-sy] = pal[src[sy * SCR_W + sx] | ((sy & 1) << 4)];
 	}
@@ -115,12 +121,17 @@ static void blit(u16 *fb, const uint8_t *src, int ox) {
 static void draw_screen(gfxScreen_t screen, gfx3dSide_t side, int scr_w, int ox, const uint8_t *src) {
 	u16 *fb = (u16 *)gfxGetFramebuffer(screen, side, NULL, NULL);
 	draw_bezel(fb, scr_w, ox);
-	blit(fb, src, ox);
+	blit(fb, src, 0, SCR_W, ox);
+	if (screen == GFX_TOP) { // side panels sit at screen depth in both eyes
+		blit(fb, sides, 0, SIDE_W, SIDE_L_X);
+		blit(fb, sides, SIDE_W, SIDE_W, SIDE_R_X);
+	}
 }
 
 static void draw_top(void) {
 	static const int layer_bits[3] = { UI_LAYER_BACK, UI_LAYER_MID, UI_LAYER_FRONT };
 	for (int i = 0; i < 3; i++) ui_draw_top_layers(layer[i], layer_bits[i]);
+	ui_draw_sides(sides);
 
 	int slider = (int)(osGet3DSliderState() * 256.0f);
 	int shift_l[3], shift_r[3];
@@ -145,6 +156,10 @@ int main(int argc, char *argv[]) {
 	osSetSpeedupEnable(true); // 804MHz on New 3DS, ignored on the original
 	gfxInit(GSP_RGB565_OES, GSP_RGB565_OES, false);
 	gfxSet3D(true);
+	bool n3ds = false;
+	APT_CheckNew3DS(&n3ds);
+	// C-stick and ZL / ZR come from ir:rst; hidScanInput merges them once it runs
+	if (n3ds && R_FAILED(irrstInit())) n3ds = false;
 	sound_init();
 	ui_init();
 
@@ -152,8 +167,19 @@ int main(int argc, char *argv[]) {
 		hidScanInput();
 		u32 held = hidKeysHeld(), down = hidKeysDown();
 		UiInput in = { 0 };
-		in.held = held & DS_KEYS;
-		in.down = down & DS_KEYS;
+		in.held = held & KEYS;
+		in.down = down & KEYS;
+		circlePosition pos;
+		hidCircleRead(&pos);
+		in.pads = UI_PAD_CIRCLE;
+		in.lx = pos.dx;
+		in.ly = pos.dy;
+		if (n3ds) {
+			hidCstickRead(&pos);
+			in.pads |= UI_PAD_CSTICK;
+			in.rx = pos.dx;
+			in.ry = pos.dy;
+		}
 		if (held & KEY_TOUCH) {
 			touchPosition tp;
 			hidTouchRead(&tp);
@@ -177,6 +203,7 @@ int main(int argc, char *argv[]) {
 	}
 
 	sound_exit();
+	if (n3ds) irrstExit();
 	gfxExit();
 	return 0;
 }

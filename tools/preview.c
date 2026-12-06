@@ -1,9 +1,11 @@
 // Host-side preview: runs the UI with scripted input and writes both screens,
 // stacked like the console, to a PPM. Build from the repo root:
-//   gcc -O2 -Iinclude tools/preview.c source/common/*.c -o build-host/preview
-//   build/preview out.ppm [frames] [scenario] [3d]
+//   gcc -O2 -Iinclude tools/preview.c source/common/*.c -o build-host/preview -lm
+//   build-host/preview out.ppm [frames] [scenario] [3d|sides]
 // With "3d" the image holds the top screen's left eye above its right eye, at
-// full 3D slider (build with -D__3DS__ for the 3DS header text).
+// full 3D slider; with "sides" the top image is the 3DS side panels. Build with
+// -D__3DS__ for the 3DS header text, moving sticks and ZL / ZR presses.
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,6 +63,21 @@ static void script(int f, int scenario, UiInput *in) {
 	if (f >= t + 4) { in->touching = 1; in->tx = 130; in->ty = 140; in->touch_down = f == t + 4; }
 }
 
+#ifdef __3DS__
+// Circle Pad sweeping round its rim, C-stick nudged up-right, ZL then ZR tapped.
+static void sticks(int f, UiInput *in) {
+	in->pads = UI_PAD_CIRCLE | UI_PAD_CSTICK;
+	in->lx = (int)(150 * cos(f * 0.11));
+	in->ly = (int)(150 * sin(f * 0.11));
+	in->rx = (int)(70 + 20 * sin(f * 0.05));
+	in->ry = 95;
+	if (f >= 60 && f < 64) in->held |= K_ZL;
+	if (f == 60) in->down |= K_ZL;
+	if (f >= 100) in->held |= K_ZR;
+	if (f == 100) in->down |= K_ZR;
+}
+#endif
+
 static void blit(uint8_t *rgb, int oy, const uint8_t *fb, const uint32_t pal[32]) {
 	gfx_present(vram, fb); // same scanline pass as the DS
 	const uint8_t *px = (const uint8_t *)vram;
@@ -78,11 +95,15 @@ int main(int argc, char **argv) {
 	int frames = argc > 2 ? atoi(argv[2]) : 120;
 	int scenario = argc > 3 ? atoi(argv[3]) : 0;
 	int stereo = argc > 4 && strcmp(argv[4], "3d") == 0;
+	int sides = argc > 4 && strcmp(argv[4], "sides") == 0;
 
 	ui_init();
 	UiInput in;
 	for (int f = 0; f < frames; f++) {
 		script(f, scenario, &in);
+#ifdef __3DS__
+		sticks(f, &in);
+#endif
 		ui_update(&in);
 	}
 	if (stereo) {
@@ -93,6 +114,9 @@ int main(int argc, char **argv) {
 		ui_stereo_shifts(256, shift_l, shift_r);
 		gfx_compose(top, layers, shift_l, 3);
 		gfx_compose(bottom, layers, shift_r, 3);
+	} else if (sides) {
+		ui_draw_sides(top);
+		ui_draw_bottom(bottom);
 	} else {
 		ui_draw_top(top);
 		ui_draw_bottom(bottom);

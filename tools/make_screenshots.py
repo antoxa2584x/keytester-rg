@@ -42,7 +42,7 @@ def framed_3ds(frames, scenario):
     """3DS layout: the UI centred 1:1 on 400x240 / 320x240 screens with the
     in-app bezel; the top screen as a red/cyan anaglyph of its two eyes."""
     left, right = render(frames, scenario, PREVIEW_3DS, "3d")
-    _, bottom = render(frames, scenario, PREVIEW_3DS)
+    side, bottom = render(frames, scenario, PREVIEW_3DS, "sides")
     top = Image.merge("RGB", (left.convert("L"), right.convert("L"), right.convert("L")))
     bg, bezel = (7, 11, 8), (33, 79, 47)
 
@@ -54,6 +54,10 @@ def framed_3ds(frames, scenario):
         return out
 
     t, b = screen(top, 400), screen(bottom, 320)
+    # side panels at screen depth, as source/3ds/main.c places them
+    sw = 2 * 64
+    t.paste(side.crop((0, 0, sw, SCR_H)), (2 * (72 - 6 - 64), 48))
+    t.paste(side.crop((sw, 0, 2 * sw, SCR_H)), (2 * (72 + 256 + 6), 48))
     pad = 28
     w = t.width + 2 * pad
     out = Image.new("RGBA", (w, t.height + b.height + 4 * pad + 18), (0, 0, 0, 0))
